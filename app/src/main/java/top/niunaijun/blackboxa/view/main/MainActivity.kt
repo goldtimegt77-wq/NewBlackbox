@@ -149,13 +149,13 @@ class MainActivity : LoadingActivity() {
     private fun showStoragePermissionDialog() {
         try {
             MaterialDialog(this).show {
-                title(text = "Storage Permission Required")
+                title(text = "Izin Penyimpanan Diperlukan")
                 message(
                         text =
-                                "This app needs 'All Files Access' permission to properly run sandboxed apps. Without this permission, some apps may not work correctly.\n\nPlease grant permission in the next screen."
+                                "Aplikasi ini membutuhkan izin 'Akses Semua File' agar aplikasi ganda berjalan dengan benar. Tanpa izin ini, sebagian aplikasi bisa error.\n\nSilakan berikan izin di layar berikutnya."
                 )
-                positiveButton(text = "Grant Permission") { openAllFilesAccessSettings() }
-                negativeButton(text = "Later") { Log.w(TAG, "User postponed storage permission") }
+                positiveButton(text = "Berikan Izin") { openAllFilesAccessSettings() }
+                negativeButton(text = "Nanti") { Log.w(TAG, "User postponed storage permission") }
                 cancelable(false)
             }
         } catch (e: Exception) {
