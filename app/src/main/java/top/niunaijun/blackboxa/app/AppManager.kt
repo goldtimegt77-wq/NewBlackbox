@@ -40,6 +40,34 @@ object AppManager {
         }
     }
 
+    /** Nama kustom per salinan aplikasi (per ruang pengguna + paket). Null jika belum diatur. */
+    @JvmStatic
+    fun getCustomLabel(userId: Int, packageName: String): String? {
+        return try {
+            mRemarkSharedPreferences.getString("Label$userId:$packageName", null)
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error reading custom label: ${e.message}")
+            null
+        }
+    }
+
+    /** Simpan nama kustom. Teks kosong/null menghapus nama kustom (kembali ke nama asli). */
+    @JvmStatic
+    fun setCustomLabel(userId: Int, packageName: String, label: String?) {
+        try {
+            val clean = label?.trim().orEmpty()
+            mRemarkSharedPreferences.edit().apply {
+                if (clean.isEmpty()) remove("Label$userId:$packageName")
+                else putString("Label$userId:$packageName", clean)
+                apply()
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error saving custom label: ${e.message}")
+        }
+    }
+
     fun doAttachBaseContext(context: Context) {
         try {
             mBlackBoxLoader.attachBaseContext(context)

@@ -7,6 +7,9 @@ import android.util.Log
 class AppsTouchCallBack(private val onMoveBlock: (from: Int, to: Int) -> Unit) :
     ItemTouchHelper.Callback() {
 
+    /** Dimatikan saat pencarian aktif, supaya urutan asli tidak rusak. */
+    var dragEnabled: Boolean = true
+
     companion object {
         private const val TAG = "AppsTouchCallBack"
     }
@@ -15,6 +18,7 @@ class AppsTouchCallBack(private val onMoveBlock: (from: Int, to: Int) -> Unit) :
         recyclerView: RecyclerView,
         viewHolder: RecyclerView.ViewHolder
     ): Int {
+        if (!dragEnabled) return makeMovementFlags(0, 0)
         return try {
             makeMovementFlags(
                 ItemTouchHelper.UP or ItemTouchHelper.DOWN or 

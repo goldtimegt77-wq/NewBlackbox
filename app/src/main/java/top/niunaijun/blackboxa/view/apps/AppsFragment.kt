@@ -17,8 +17,10 @@ import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
 import cbfg.rvadapter.RVAdapter
 import com.afollestad.materialdialogs.MaterialDialog
+import com.afollestad.materialdialogs.input.input
 import top.niunaijun.blackbox.BlackBoxCore
 import top.niunaijun.blackboxa.R
+import top.niunaijun.blackboxa.app.AppManager
 import top.niunaijun.blackboxa.bean.AppInfo
 import top.niunaijun.blackboxa.databinding.FragmentAppsBinding
 import top.niunaijun.blackboxa.util.InjectionUtil
@@ -44,6 +46,11 @@ class AppsFragment : Fragment() {
     private val viewBinding: FragmentAppsBinding by inflate()
 
     private var popupMenu: PopupMenu? = null
+
+    // Daftar lengkap (belum difilter) dan kata kunci pencarian saat ini
+    private var allApps: List<AppInfo> = emptyList()
+    private var searchQuery: String = ""
+    private var touchCallBack: AppsTouchCallBack? = null
 
     companion object {
         private const val TAG = "AppsFragment"
@@ -142,6 +149,8 @@ class AppsFragment : Fragment() {
                 }
             }
 
+            touchCallBack.dragEnabled = searchQuery.isBlank()
+            this.touchCallBack = touchCallBack
             val itemTouchHelper = ItemTouchHelper(touchCallBack)
             itemTouchHelper.attachToRecyclerView(viewBinding.recyclerView)
 
@@ -356,6 +365,10 @@ class AppsFragment : Fragment() {
                                         stopApk(data)
                                     }
 
+                                    R.id.app_rename -> {
+                                        renameApp(data)
+                                    }
+
                                     R.id.app_shortcut -> {
                                         ShortcutUtil.createShortcut(requireContext(), userID, data)
                                     }
@@ -384,12 +397,8 @@ class AppsFragment : Fragment() {
             viewModel.appsLiveData.observe(viewLifecycleOwner) {
                 try {
                     if (it != null) {
-                        mAdapter.setItems(it)
-                        if (it.isEmpty()) {
-                            viewBinding.stateView.showEmpty()
-                        } else {
-                            viewBinding.stateView.showContent()
-                        }
+                        allApps = it
+                        applyFilter()
                     }
                 } catch (e: Exception) {
                     Log.e(TAG, "Error observing apps data: ${e.message}")
@@ -424,7 +433,8 @@ class AppsFragment : Fragment() {
 
             viewModel.updateSortLiveData.observe(viewLifecycleOwner) {
                 try {
-                    if (this::mAdapter.isInitialized) {
+                    // Saat pencarian aktif daftar yang tampil hanya sebagian, jangan simpan urutannya
+                    if (this::mAdapter.isInitialized && searchQuery.isBlank()) {
                         viewModel.updateApkOrder(userID, mAdapter.getItems())
                     }
                 } catch (e: Exception) {
@@ -433,6 +443,63 @@ class AppsFragment : Fragment() {
             }
         } catch (e: Exception) {
             Log.e(TAG, "Error in initData: ${e.message}")
+        }
+    }
+
+    /** Dipanggil MainActivity saat kata kunci pencarian berubah. */
+    fun filter(query: String?) {
+        searchQuery = query?.trim().orEmpty()
+        touchCallBack?.dragEnabled = searchQuery.isBlank()
+        if (this::mAdapter.isInitialized) {
+            applyFilter()
+        }
+    }
+
+    private fun applyFilter() {
+        try {
+            val q = searchQuery
+            val shown =
+                    if (q.isEmpty()) {
+                        allApps
+                    } else {
+                        allApps.filter {
+                            it.name.contains(q, ignoreCase = true) ||
+                                    it.packageName.contains(q, ignoreCase = true)
+                        }
+                    }
+            mAdapter.setItems(shown)
+            if (allApps.isEmpty()) {
+                viewBinding.stateView.showEmpty()
+            } else {
+                viewBinding.stateView.showContent()
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error applying filter: ${e.message}")
+        }
+    }
+
+    private fun renameApp(info: AppInfo) {
+        try {
+            MaterialDialog(requireContext()).show {
+                title(R.string.app_rename)
+                message(R.string.app_rename_message)
+                input(
+                        hintRes = R.string.app_rename_hint,
+                        prefill = info.name,
+                        allowEmpty = true
+                ) { _, text ->
+                    try {
+                        AppManager.setCustomLabel(userID, info.packageName, text.toString())
+                        viewModel.getInstalledApps(userID)
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Error renaming app: ${e.message}")
+                    }
+                }
+                positiveButton(R.string.done)
+                negativeButton(R.string.cancel)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error showing rename dialog: ${e.message}")
         }
     }
 

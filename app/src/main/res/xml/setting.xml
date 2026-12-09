@@ -4,6 +4,14 @@
 
 
 
+    <PreferenceCategory app:title="@string/lock_category">
+
+        <Preference
+                android:key="app_lock"
+                android:title="@string/lock_setting_title" />
+
+    </PreferenceCategory>
+
     <PreferenceCategory app:title="@string/other">
 
         <Preference

@@ -275,15 +275,17 @@ class AppsRepository {
                         return@forEachIndexed
                     }
 
+                    val customLabel = AppManager.getCustomLabel(userId, applicationInfo.packageName)
                     val info =
                             AppInfo(
-                                    safeLoadAppLabel(applicationInfo),
+                                    customLabel ?: safeLoadAppLabel(applicationInfo),
                                     safeLoadAppIcon(
                                             applicationInfo
                                     ), 
                                     applicationInfo.packageName,
                                     applicationInfo.sourceDir ?: "",
-                                    false
+                                    false,
+                                    customLabel != null
                             )
 
                     appInfoList.add(info)
@@ -379,7 +381,7 @@ class AppsRepository {
                                             .getPackageArchiveInfo(source, 0)
                             if (packageInfo != null && packageInfo.packageName == hostPackageName) {
                                 resultLiveData.postValue(
-                                        "Cannot install BlackBox app from within BlackBox. This would create infinite recursion and is not allowed for security reasons."
+                                        "Aplikasi ini tidak bisa menggandakan dirinya sendiri."
                                 )
                                 return
                             }
@@ -408,7 +410,7 @@ class AppsRepository {
             scanUser()
         } catch (e: Exception) {
             Log.e(TAG, "Error installing APK: ${e.message}")
-            resultLiveData.postValue("Installation failed: ${e.message}")
+            resultLiveData.postValue("Gagal menggandakan: ${e.message}")
         }
     }
 
@@ -416,11 +418,12 @@ class AppsRepository {
         try {
             BlackBoxCore.get().uninstallPackageAsUser(packageName, userID)
             updateAppSortList(userID, packageName, false)
+            AppManager.setCustomLabel(userID, packageName, null)
             scanUser()
             resultLiveData.postValue(getString(R.string.uninstall_success))
         } catch (e: Exception) {
             Log.e(TAG, "Error uninstalling APK: ${e.message}")
-            resultLiveData.postValue("Uninstallation failed: ${e.message}")
+            resultLiveData.postValue("Gagal menghapus: ${e.message}")
         }
     }
 
@@ -440,7 +443,7 @@ class AppsRepository {
             resultLiveData.postValue(getString(R.string.clear_success))
         } catch (e: Exception) {
             Log.e(TAG, "Error clearing APK data: ${e.message}")
-            resultLiveData.postValue("Clear failed: ${e.message}")
+            resultLiveData.postValue("Gagal menghapus data: ${e.message}")
         }
     }
 
@@ -461,6 +464,9 @@ class AppsRepository {
                 AppManager.mRemarkSharedPreferences.edit().apply {
                     remove("Remark$id")
                     remove("AppList$id")
+                    AppManager.mRemarkSharedPreferences.all.keys
+                            .filter { it.startsWith("Label$id:") }
+                            .forEach { remove(it) }
                     apply()
                 }
                 scanUser()

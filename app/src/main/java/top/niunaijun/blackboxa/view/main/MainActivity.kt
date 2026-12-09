@@ -2,12 +2,17 @@ package top.niunaijun.blackboxa.view.main
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.net.VpnService
 import android.os.Bundle
+import android.text.InputType
 import android.util.Log
 import android.view.Menu
 import android.view.MenuItem
+import android.view.View
+import android.widget.EditText
+import androidx.appcompat.widget.SearchView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.edit
 import androidx.viewpager2.widget.ViewPager2
@@ -18,7 +23,9 @@ import top.niunaijun.blackboxa.R
 import top.niunaijun.blackboxa.app.App
 import top.niunaijun.blackboxa.app.AppManager
 import top.niunaijun.blackboxa.databinding.ActivityMainBinding
+import top.niunaijun.blackboxa.util.AppLock
 import top.niunaijun.blackboxa.util.Resolution
+import top.niunaijun.blackboxa.util.toast
 import top.niunaijun.blackboxa.util.inflate
 import top.niunaijun.blackboxa.view.apps.AppsFragment
 import top.niunaijun.blackboxa.view.base.LoadingActivity
@@ -35,6 +42,8 @@ class MainActivity : LoadingActivity() {
     private val fragmentList = mutableListOf<AppsFragment>()
 
     private var currentUser = 0
+
+    private var searchQuery = ""
 
     companion object {
         private const val TAG = "MainActivity"
@@ -63,11 +72,7 @@ class MainActivity : LoadingActivity() {
             initFab()
             initToolbarSubTitle()
 
-            
-            checkStoragePermission()
-
-            
-            checkVpnPermission()
+            runStartupChecks()
 
             try {
                 BlackBoxCore.get().onAfterMainActivityOnCreate(this)
@@ -77,7 +82,89 @@ class MainActivity : LoadingActivity() {
         } catch (e: Exception) {
             Log.e(TAG, "Critical error in onCreate: ${e.message}")
             
-            showErrorDialog("Failed to initialize app: ${e.message}")
+            showErrorDialog("Aplikasi gagal dimulai: ${e.message}")
+        }
+    }
+
+    private fun runStartupChecks() {
+        val firstRun = !AppManager.mRemarkSharedPreferences.getBoolean("HelpShown", false)
+        if (firstRun) {
+            AppManager.mRemarkSharedPreferences.edit { putBoolean("HelpShown", true) }
+            showHelpDialog {
+                checkStoragePermission()
+                checkVpnPermission()
+            }
+        } else {
+            checkStoragePermission()
+            checkVpnPermission()
+        }
+    }
+
+    private fun showHelpDialog(onClose: (() -> Unit)?) {
+        try {
+            MaterialDialog(this).show {
+                title(res = R.string.help_title)
+                message(res = R.string.help_message)
+                positiveButton(res = R.string.help_ok)
+                onDismiss { onClose?.invoke() }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error showing help dialog: ${e.message}")
+            onClose?.invoke()
+        }
+    }
+
+    // ---- Kunci aplikasi (PIN) ----
+    private var lockShowing = false
+
+    override fun onStart() {
+        super.onStart()
+        checkAppLock()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) AppLock.markLeft()
+    }
+
+    private fun checkAppLock() {
+        try {
+            if (!AppLock.needsUnlock()) {
+                viewBinding.root.visibility = View.VISIBLE
+                return
+            }
+            if (lockShowing) return
+            lockShowing = true
+            viewBinding.root.visibility = View.INVISIBLE
+            MaterialDialog(this).show {
+                title(res = R.string.lock_title)
+                message(res = R.string.lock_message)
+                input(
+                        hintRes = R.string.lock_pin_hint,
+                        inputType =
+                                InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD,
+                        allowEmpty = false
+                ) { _, text ->
+                    if (AppLock.verify(text.toString())) {
+                        AppLock.markUnlocked()
+                    } else {
+                        toast(R.string.lock_wrong_pin)
+                    }
+                }
+                positiveButton(res = R.string.done)
+                negativeButton(res = R.string.lock_exit) { finishAffinity() }
+                cancelable(false)
+                onDismiss {
+                    lockShowing = false
+                    if (!isFinishing) {
+                        viewBinding.root.post { checkAppLock() }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error checking app lock: ${e.message}")
+            lockShowing = false
+            viewBinding.root.visibility = View.VISIBLE
         }
     }
 
@@ -205,6 +292,8 @@ class MainActivity : LoadingActivity() {
     
     private fun checkVpnPermission() {
         try {
+            // Izin VPN hanya diminta jika pengguna mengaktifkan "Gunakan Jaringan VPN" di Pengaturan
+            if (!AppManager.mBlackBoxLoader.useVpnNetwork()) return
             val vpnIntent = VpnService.prepare(this)
             if (vpnIntent != null) {
                 
@@ -236,7 +325,7 @@ class MainActivity : LoadingActivity() {
     private fun showErrorDialog(message: String) {
         try {
             MaterialDialog(this).show {
-                title(text = "Error")
+                title(text = "Terjadi Kesalahan")
                 message(text = message)
                 positiveButton(text = "OK") { finish() }
             }
@@ -249,35 +338,43 @@ class MainActivity : LoadingActivity() {
     private fun initToolbarSubTitle() {
         try {
             updateUserRemark(0)
-            
+
             viewBinding.toolbarLayout.toolbar.getChildAt(1)?.setOnClickListener {
-                try {
-                    MaterialDialog(this).show {
-                        title(res = R.string.userRemark)
-                        input(
-                                hintRes = R.string.userRemark,
-                                prefill = viewBinding.toolbarLayout.toolbar.subtitle
-                        ) { _, input ->
-                            try {
-                                AppManager.mRemarkSharedPreferences.edit {
-                                    putString("Remark$currentUser", input.toString())
-                                    viewBinding.toolbarLayout.toolbar.subtitle = input
-                                }
-                            } catch (e: Exception) {
-                                Log.e(TAG, "Error saving user remark: ${e.message}")
-                            }
-                        }
-                        positiveButton(res = R.string.done)
-                        negativeButton(res = R.string.cancel)
-                    }
-                } catch (e: Exception) {
-                    Log.e(TAG, "Error showing remark dialog: ${e.message}")
-                }
+                showRenameSpaceDialog()
             }
         } catch (e: Exception) {
             Log.e(TAG, "Error in initToolbarSubTitle: ${e.message}")
         }
     }
+
+    private fun showRenameSpaceDialog() {
+        try {
+            MaterialDialog(this).show {
+                title(res = R.string.space_rename_title)
+                input(
+                        hintRes = R.string.userRemark,
+                        prefill = viewBinding.toolbarLayout.toolbar.subtitle,
+                        allowEmpty = true
+                ) { _, input ->
+                    try {
+                        val name = input.toString().trim()
+                        AppManager.mRemarkSharedPreferences.edit {
+                            putString("Remark$currentUser", name)
+                        }
+                        updateUserRemark(currentUser)
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Error saving user remark: ${e.message}")
+                    }
+                }
+                positiveButton(res = R.string.done)
+                negativeButton(res = R.string.cancel)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error showing remark dialog: ${e.message}")
+        }
+    }
+
+    private fun defaultSpaceName(userId: Int): String = getString(R.string.space_default, userId + 1)
 
     private fun initViewPager() {
         try {
@@ -297,6 +394,7 @@ class MainActivity : LoadingActivity() {
                             try {
                                 super.onPageSelected(position)
                                 currentUser = fragmentList[position].userID
+                                fragmentList[position].filter(searchQuery)
                                 updateUserRemark(currentUser)
                                 showFloatButton(true)
                             } catch (e: Exception) {
@@ -360,15 +458,15 @@ class MainActivity : LoadingActivity() {
     private fun updateUserRemark(userId: Int) {
         try {
             var remark =
-                    AppManager.mRemarkSharedPreferences.getString("Remark$userId", "User $userId")
-            if (remark.isNullOrEmpty()) {
-                remark = "User $userId"
+                    AppManager.mRemarkSharedPreferences.getString("Remark$userId", null)
+            if (remark.isNullOrBlank()) {
+                remark = defaultSpaceName(userId)
             }
 
             viewBinding.toolbarLayout.toolbar.subtitle = remark
         } catch (e: Exception) {
             Log.e(TAG, "Error updating user remark: ${e.message}")
-            viewBinding.toolbarLayout.toolbar.subtitle = "User $userId"
+            viewBinding.toolbarLayout.toolbar.subtitle = defaultSpaceName(userId)
         }
     }
 
@@ -392,6 +490,7 @@ class MainActivity : LoadingActivity() {
     override fun onCreateOptionsMenu(menu: Menu?): Boolean {
         try {
             menuInflater.inflate(R.menu.menu_main, menu)
+            initSearchMenu(menu)
             return true
         } catch (e: Exception) {
             Log.e(TAG, "Error creating options menu: ${e.message}")
@@ -399,28 +498,62 @@ class MainActivity : LoadingActivity() {
         }
     }
 
+    private fun initSearchMenu(menu: Menu?) {
+        try {
+            val searchItem = menu?.findItem(R.id.main_search) ?: return
+            val searchView = searchItem.actionView as? SearchView ?: return
+            searchView.queryHint = getString(R.string.search_hint)
+            searchView.maxWidth = Int.MAX_VALUE
+            searchView.findViewById<EditText>(androidx.appcompat.R.id.search_src_text)?.apply {
+                setTextColor(Color.WHITE)
+                setHintTextColor(Color.argb(160, 255, 255, 255))
+            }
+            searchView.setOnQueryTextListener(
+                    object : SearchView.OnQueryTextListener {
+                        override fun onQueryTextSubmit(query: String?): Boolean = true
+
+                        override fun onQueryTextChange(newText: String?): Boolean {
+                            applySearch(newText)
+                            return true
+                        }
+                    }
+            )
+            searchItem.setOnActionExpandListener(
+                    object : MenuItem.OnActionExpandListener {
+                        override fun onMenuItemActionExpand(item: MenuItem): Boolean = true
+
+                        override fun onMenuItemActionCollapse(item: MenuItem): Boolean {
+                            applySearch("")
+                            return true
+                        }
+                    }
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Error initializing search menu: ${e.message}")
+        }
+    }
+
+    private fun applySearch(query: String?) {
+        searchQuery = query?.trim().orEmpty()
+        fragmentList.forEach { it.filter(searchQuery) }
+    }
+
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         try {
             when (item.itemId) {
-                R.id.main_git -> {
-                    val intent =
-                            Intent(
-                                    Intent.ACTION_VIEW,
-                                    Uri.parse("https://github.com/ALEX5402/NewBlackbox")
-                            )
-                    startActivity(intent)
+                R.id.main_help -> {
+                    showHelpDialog(null)
+                }
+                R.id.main_rename_space -> {
+                    showRenameSpaceDialog()
                 }
                 R.id.main_setting -> {
                     SettingActivity.start(this)
                 }
-                R.id.main_tg -> {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/newblackboxa"))
-                    startActivity(intent)
-                }
                 R.id.fake_location -> {
                     
                     val intent = Intent(this, FakeManagerActivity::class.java)
-                    intent.putExtra("userID", 0)
+                    intent.putExtra("userID", currentUser)
                     startActivity(intent)
                 }
             }

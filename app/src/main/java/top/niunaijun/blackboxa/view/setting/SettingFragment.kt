@@ -1,11 +1,15 @@
 package top.niunaijun.blackboxa.view.setting
 
 import android.os.Bundle
+import android.text.InputType
+import com.afollestad.materialdialogs.MaterialDialog
+import com.afollestad.materialdialogs.input.input
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import top.niunaijun.blackbox.BlackBoxCore
 import top.niunaijun.blackboxa.R
 import top.niunaijun.blackboxa.app.AppManager
+import top.niunaijun.blackboxa.util.AppLock
 import top.niunaijun.blackboxa.util.toast
 import top.niunaijun.blackboxa.view.gms.GmsManagerActivity
 
@@ -15,6 +19,7 @@ class SettingFragment : PreferenceFragmentCompat() {
         setPreferencesFromResource(R.xml.setting, rootKey)
 
         initGms()
+        initAppLock()
 
         invalidHideState {
             val rootHidePreference: Preference = (findPreference("root_hide")!!)
@@ -45,6 +50,91 @@ class SettingFragment : PreferenceFragmentCompat() {
         }
 
         initSendLogs()
+    }
+
+    private fun initAppLock() {
+        val pref: Preference = findPreference("app_lock") ?: return
+        fun refresh() {
+            pref.setSummary(
+                    if (AppLock.isEnabled()) R.string.lock_summary_on else R.string.lock_summary_off
+            )
+        }
+        refresh()
+        pref.setOnPreferenceClickListener {
+            if (AppLock.isEnabled()) {
+                showManageLockDialog { refresh() }
+            } else {
+                showSetPinDialog { refresh() }
+            }
+            true
+        }
+    }
+
+    private fun pinInput(
+            titleRes: Int,
+            hintRes: Int,
+            hintArg: Int? = null,
+            onOk: (String) -> Unit
+    ) {
+        val ctx = context ?: return
+        MaterialDialog(ctx).show {
+            title(titleRes)
+            input(
+                    hint = if (hintArg != null) getString(hintRes, hintArg) else getString(hintRes),
+                    inputType =
+                            InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD,
+                    allowEmpty = false
+            ) { _, text -> onOk(text.toString()) }
+            positiveButton(R.string.done)
+            negativeButton(R.string.cancel)
+        }
+    }
+
+    private fun showSetPinDialog(onDone: () -> Unit) {
+        pinInput(R.string.lock_setting_title, R.string.lock_new_pin, AppLock.MIN_PIN_LENGTH) { pin ->
+            if (pin.length < AppLock.MIN_PIN_LENGTH) {
+                toast(getString(R.string.lock_pin_short, AppLock.MIN_PIN_LENGTH))
+                return@pinInput
+            }
+            pinInput(R.string.lock_setting_title, R.string.lock_confirm_pin) { again ->
+                if (again == pin) {
+                    AppLock.setPin(pin)
+                    toast(R.string.lock_enabled_toast)
+                    onDone()
+                } else {
+                    toast(R.string.lock_pin_mismatch)
+                }
+            }
+        }
+    }
+
+    private fun showManageLockDialog(onDone: () -> Unit) {
+        val ctx = context ?: return
+        MaterialDialog(ctx).show {
+            title(R.string.lock_setting_title)
+            message(R.string.lock_summary_on)
+            positiveButton(R.string.lock_change) {
+                pinInput(R.string.lock_setting_title, R.string.lock_enter_current) { current ->
+                    if (AppLock.verify(current)) {
+                        showSetPinDialog(onDone)
+                    } else {
+                        toast(R.string.lock_wrong_pin)
+                    }
+                }
+            }
+            neutralButton(R.string.lock_turn_off) {
+                pinInput(R.string.lock_setting_title, R.string.lock_enter_current) { current ->
+                    if (AppLock.verify(current)) {
+                        AppLock.clear()
+                        toast(R.string.lock_disabled_toast)
+                        onDone()
+                    } else {
+                        toast(R.string.lock_wrong_pin)
+                    }
+                }
+            }
+            negativeButton(R.string.cancel)
+        }
     }
 
     private fun initGms() {

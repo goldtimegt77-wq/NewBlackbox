@@ -1,5 +1,6 @@
 package top.niunaijun.blackbox.fake.service.context.providers;
 
+import top.niunaijun.blackbox.utils.VirtualDeviceId;
 import android.os.IInterface;
 
 import java.lang.reflect.Method;
@@ -63,7 +64,7 @@ public class SystemProviderStub extends ClassInvocationStub implements BContentP
                     }
                 }
             }
-            return method.invoke(mBase, args);
+            return VirtualDeviceId.patchSettingsResult(args, method.invoke(mBase, args));
         }
         
         

@@ -1,6 +1,7 @@
 package top.niunaijun.blackbox.fake.service;
 
 
+import top.niunaijun.blackbox.utils.VirtualDeviceId;
 import java.lang.reflect.Method;
 
 import black.android.os.BRIDeviceIdentifiersPolicyServiceStub;
@@ -39,7 +40,7 @@ public class IDeviceIdentifiersPolicyProxy extends BinderInvocationStub {
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
 
 
-            return Md5Utils.md5(BlackBoxCore.getHostPkg());
+            return VirtualDeviceId.serial();
         }
     }
 }
