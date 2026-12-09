@@ -88,8 +88,11 @@ public final class VirtualDeviceId {
                 || BActivityThread.getAppPackageName() == null) {
             return result;
         }
-        for (int i = 0; i + 1 < args.length; i++) {
-            if ("GET_secure".equals(args[i]) && "android_id".equals(args[i + 1])) {
+        // Posisi parameter "call" di IContentProvider berbeda-beda antar versi Android
+        // (ada tidaknya callingPkg/attributionTag), jadi cukup cari kunci "android_id"
+        // di mana pun posisinya, tanpa bergantung pada parameter yang mendahuluinya.
+        for (Object arg : args) {
+            if ("android_id".equals(arg)) {
                 Bundle copy = new Bundle((Bundle) result);
                 copy.putString("value", androidId());
                 return copy;
