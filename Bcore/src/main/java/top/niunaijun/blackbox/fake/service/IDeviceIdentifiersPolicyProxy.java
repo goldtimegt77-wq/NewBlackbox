@@ -40,6 +40,9 @@ public class IDeviceIdentifiersPolicyProxy extends BinderInvocationStub {
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
 
 
+            if (!VirtualDeviceId.isEnabled()) {
+                return method.invoke(who, args);
+            }
             return VirtualDeviceId.serial();
         }
     }

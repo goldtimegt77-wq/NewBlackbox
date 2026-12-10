@@ -51,6 +51,9 @@ public class ITelephonyManagerProxy extends BinderInvocationStub {
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
 
 
+            if (!VirtualDeviceId.isEnabled()) {
+                return method.invoke(who, args);
+            }
             return VirtualDeviceId.imei(0);
         }
     }
@@ -61,6 +64,9 @@ public class ITelephonyManagerProxy extends BinderInvocationStub {
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
 
 
+            if (!VirtualDeviceId.isEnabled()) {
+                return method.invoke(who, args);
+            }
             return VirtualDeviceId.imei(args != null && args.length > 0 && args[0] instanceof Integer ? (Integer) args[0] : 0);
         }
     }
@@ -71,6 +77,9 @@ public class ITelephonyManagerProxy extends BinderInvocationStub {
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
 
 
+            if (!VirtualDeviceId.isEnabled()) {
+                return method.invoke(who, args);
+            }
             return VirtualDeviceId.meid();
         }
     }
@@ -96,6 +105,9 @@ public class ITelephonyManagerProxy extends BinderInvocationStub {
     public static class GetSubscriberId extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            if (!VirtualDeviceId.isEnabled()) {
+                return method.invoke(who, args);
+            }
             return VirtualDeviceId.subscriberId();
         }
     }
@@ -104,6 +116,9 @@ public class ITelephonyManagerProxy extends BinderInvocationStub {
     public static class GetDeviceIdWithFeature extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
+            if (!VirtualDeviceId.isEnabled()) {
+                return method.invoke(who, args);
+            }
             return VirtualDeviceId.imei(0);
         }
     }

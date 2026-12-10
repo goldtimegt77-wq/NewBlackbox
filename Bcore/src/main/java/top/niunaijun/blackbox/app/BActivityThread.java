@@ -80,6 +80,7 @@ import top.niunaijun.blackbox.utils.Reflector;
 import top.niunaijun.blackbox.utils.SafeContextWrapper;
 import top.niunaijun.blackbox.utils.GlobalContextWrapper;
 import top.niunaijun.blackbox.utils.Slog;
+import top.niunaijun.blackbox.utils.VirtualDeviceId;
 import top.niunaijun.blackbox.utils.compat.ActivityManagerCompat;
 import top.niunaijun.blackbox.utils.compat.BuildCompat;
 import top.niunaijun.blackbox.utils.compat.ContextCompat;
@@ -360,6 +361,10 @@ public class BActivityThread extends IBActivityThread.Stub {
             return;
         try {
             CrashHandler.create();
+        } catch (Throwable ignored) {
+        }
+        try {
+            VirtualDeviceId.applyBuildSpoof(BActivityThread.getUserId(), packageName);
         } catch (Throwable ignored) {
         }
 

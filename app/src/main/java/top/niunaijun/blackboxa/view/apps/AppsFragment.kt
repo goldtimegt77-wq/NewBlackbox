@@ -1,5 +1,11 @@
 package top.niunaijun.blackboxa.view.apps
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.appcompat.app.AlertDialog
+import android.text.InputType
+import android.os.Build
 import android.graphics.Point
 import android.os.Bundle
 import android.text.TextUtils
@@ -19,6 +25,7 @@ import cbfg.rvadapter.RVAdapter
 import com.afollestad.materialdialogs.MaterialDialog
 import com.afollestad.materialdialogs.input.input
 import top.niunaijun.blackbox.BlackBoxCore
+import top.niunaijun.blackbox.utils.VirtualDeviceId
 import top.niunaijun.blackboxa.R
 import top.niunaijun.blackboxa.app.AppManager
 import top.niunaijun.blackboxa.bean.AppInfo
@@ -372,6 +379,10 @@ class AppsFragment : Fragment() {
                                     R.id.app_shortcut -> {
                                         ShortcutUtil.createShortcut(requireContext(), userID, data)
                                     }
+
+                                    R.id.app_device_info -> {
+                                        showDeviceInfo(data)
+                                    }
                                 }
                                 return@setOnMenuItemClickListener true
                             } catch (e: Exception) {
@@ -535,6 +546,174 @@ class AppsFragment : Fragment() {
     }
 
     
+    private fun showDeviceInfo(info: AppInfo) {
+        try {
+            val ids = VirtualDeviceId.infoFor(userID, info.packageName)
+            val idText =
+                    getString(
+                            R.string.device_info_ids,
+                            ids.imei1,
+                            ids.imei2,
+                            ids.meid,
+                            ids.imsi,
+                            ids.serial,
+                            ids.androidId
+                    )
+            val buildText =
+                    if (ids.model.isNullOrEmpty()) {
+                        getString(R.string.device_build_original)
+                    } else {
+                        "${ids.brand ?: Build.BRAND} ${ids.model}"
+                    }
+            val statusText =
+                    getString(
+                            R.string.device_info_status,
+                            getString(
+                                    if (ids.enabled) R.string.device_state_on
+                                    else R.string.device_state_off
+                            ),
+                            buildText
+                    )
+            MaterialDialog(requireContext()).show {
+                title(text = getString(R.string.device_info_title, info.name))
+                message(text = "$idText\n\n$statusText\n\n${getString(R.string.device_info_note)}")
+                positiveButton(R.string.device_info_copy) {
+                    try {
+                        val cm =
+                                requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as
+                                        ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText(info.name, idText))
+                        toast(R.string.device_info_copied)
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Error copying device info: ${e.message}")
+                    }
+                }
+                neutralButton(R.string.device_info_edit) { showDeviceEditMenu(info, ids) }
+                negativeButton(R.string.device_info_close)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error showing device info: ${e.message}")
+        }
+    }
+
+    private fun showDeviceEditMenu(info: AppInfo, ids: VirtualDeviceId.Info) {
+        try {
+            val labels =
+                    arrayOf(
+                            getString(R.string.device_edit_imei),
+                            getString(R.string.device_edit_random),
+                            getString(R.string.device_edit_build),
+                            getString(R.string.device_edit_build_reset),
+                            getString(
+                                    if (ids.enabled) R.string.device_edit_toggle_off
+                                    else R.string.device_edit_toggle_on
+                            )
+                    )
+            AlertDialog.Builder(requireContext())
+                    .setTitle(R.string.device_edit_title)
+                    .setItems(labels) { _, which ->
+                        try {
+                            when (which) {
+                                0 -> editImei(info, ids)
+                                1 -> confirmRegenerateDeviceInfo(info)
+                                2 -> editBuild(info, ids)
+                                3 -> applyDeviceChange(info) {
+                                    VirtualDeviceId.setBuild(userID, info.packageName, null, null)
+                                }
+                                4 -> applyDeviceChange(info) {
+                                    VirtualDeviceId.setEnabled(userID, info.packageName, !ids.enabled)
+                                }
+                            }
+                        } catch (e: Exception) {
+                            Log.e(TAG, "Error in device edit menu: ${e.message}")
+                        }
+                    }
+                    .setNegativeButton(R.string.cancel, null)
+                    .show()
+        } catch (e: Exception) {
+            Log.e(TAG, "Error showing device edit menu: ${e.message}")
+        }
+    }
+
+    /** Hentikan aplikasi, jalankan perubahan, lalu beri tahu pengguna. */
+    private fun applyDeviceChange(info: AppInfo, change: () -> Unit) {
+        try {
+            BlackBoxCore.get().stopPackage(info.packageName, userID)
+            change()
+            toast(R.string.device_saved)
+        } catch (e: Exception) {
+            Log.e(TAG, "Error applying device change: ${e.message}")
+        }
+    }
+
+    private fun askText(
+            titleRes: Int,
+            hintRes: Int,
+            prefill: String,
+            numeric: Boolean,
+            maxLength: Int?,
+            onOk: (String) -> Unit
+    ) {
+        MaterialDialog(requireContext()).show {
+            title(titleRes)
+            message(hintRes)
+            input(
+                    prefill = prefill,
+                    inputType =
+                            if (numeric) InputType.TYPE_CLASS_NUMBER else InputType.TYPE_CLASS_TEXT,
+                    maxLength = maxLength,
+                    allowEmpty = false
+            ) { _, text -> onOk(text.toString().trim()) }
+            positiveButton(R.string.done)
+            negativeButton(R.string.cancel)
+        }
+    }
+
+    private fun editImei(info: AppInfo, ids: VirtualDeviceId.Info) {
+        askText(R.string.device_imei1_title, R.string.device_imei_hint, ids.imei1, true, 15) { imei1 ->
+            if (!VirtualDeviceId.isValidImei(imei1)) {
+                toast(R.string.device_imei_invalid)
+                return@askText
+            }
+            askText(R.string.device_imei2_title, R.string.device_imei_hint, ids.imei2, true, 15) { imei2 ->
+                if (!VirtualDeviceId.isValidImei(imei2)) {
+                    toast(R.string.device_imei_invalid)
+                    return@askText
+                }
+                applyDeviceChange(info) {
+                    VirtualDeviceId.setImei(userID, info.packageName, imei1, imei2)
+                }
+            }
+        }
+    }
+
+    private fun editBuild(info: AppInfo, ids: VirtualDeviceId.Info) {
+        askText(R.string.device_model_title, R.string.device_build_hint, ids.model ?: Build.MODEL, false, null) { model ->
+            askText(R.string.device_brand_title, R.string.device_build_hint, ids.brand ?: Build.BRAND, false, null) { brand ->
+                applyDeviceChange(info) {
+                    VirtualDeviceId.setBuild(userID, info.packageName, model, brand)
+                }
+            }
+        }
+    }
+
+    private fun confirmRegenerateDeviceInfo(info: AppInfo) {
+        try {
+            MaterialDialog(requireContext()).show {
+                title(R.string.device_edit_random)
+                message(text = getString(R.string.device_info_regen_confirm, info.name))
+                positiveButton(R.string.done) {
+                    applyDeviceChange(info) {
+                        VirtualDeviceId.regenerate(userID, info.packageName)
+                    }
+                }
+                negativeButton(R.string.cancel)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error showing regenerate dialog: ${e.message}")
+        }
+    }
+
     private fun stopApk(info: AppInfo) {
         try {
             MaterialDialog(requireContext()).show {
