@@ -44,6 +44,7 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -199,16 +200,12 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
 
     @Override
     public AuthenticatorDescription[] getAuthenticatorTypes(int userId) throws RemoteException {
-        
-        BUserAccounts userAccounts = getUserAccounts(userId);
+        // Seperti AccountManagerService asli: kembalikan SEMUA authenticator yang terdaftar.
+        // Sebelumnya hanya yang sudah punya akun, sehingga tipe "com.google" tidak pernah
+        // muncul sebelum ada akun Google dan alur "tambah akun / masuk" tidak menemukannya.
         List<AuthenticatorDescription> authenticatorDescriptions = new ArrayList<>();
-        synchronized (userAccounts.lock) {
-            for (BAccount account : userAccounts.accounts) {
-                AuthenticatorInfo authenticatorInfo = mAuthenticatorCache.authenticators.get(account.account.type);
-                if (authenticatorInfo != null) {
-                    authenticatorDescriptions.add(authenticatorInfo.desc);
-                }
-            }
+        for (AuthenticatorInfo authenticatorInfo : mAuthenticatorCache.authenticators.values()) {
+            authenticatorDescriptions.add(authenticatorInfo.desc);
         }
         return authenticatorDescriptions.toArray(new AuthenticatorDescription[]{});
     }
@@ -686,7 +683,9 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
 
     @Override
     public void addAccountAsUser(IAccountManagerResponse response, String accountType, String authTokenType, String[] requiredFeatures, boolean expectActivityLaunch, Bundle options, int userId) throws RemoteException {
-        
+        // Dulu kosong: permintaan tambah akun lewat jalur ini tidak pernah dijawab, sehingga
+        // layar login macet dan tombol tidak berefek. Sama dengan addAccount().
+        addAccount(response, accountType, authTokenType, requiredFeatures, expectActivityLaunch, options, userId);
     }
 
     @Override
@@ -736,7 +735,24 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
 
     @Override
     public void confirmCredentialsAsUser(IAccountManagerResponse response, Account account, Bundle options, boolean expectActivityLaunch, int userId) throws RemoteException {
-        
+        // Dulu kosong: permintaan konfirmasi kredensial tidak pernah dijawab (layar macet).
+        if (response == null) throw new IllegalArgumentException("response is null");
+        if (account == null) throw new IllegalArgumentException("account is null");
+        BUserAccounts accounts = getUserAccounts(userId);
+        new Session(accounts, response, account.type, expectActivityLaunch,
+                true , account.name,
+                true , true ) {
+            @Override
+            public void run() throws RemoteException {
+                mAuthenticator.confirmCredentials(this, account, options);
+            }
+
+            @Override
+            protected String toDebugString(long now) {
+                return super.toDebugString(now) + ", confirmCredentials"
+                        + ", " + account.toString();
+            }
+        }.bind();
     }
 
     @Override
@@ -1349,7 +1365,7 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
     }
 
     private static final class AuthenticatorCache {
-        final Map<String, AuthenticatorInfo> authenticators = new HashMap<>();
+        final Map<String, AuthenticatorInfo> authenticators = new ConcurrentHashMap<>();
     }
 
     private static AuthenticatorDescription parseAuthenticatorDescription(Resources resources, String packageName,
@@ -1374,14 +1390,30 @@ public class BAccountManagerService extends IBAccountManagerService.Stub impleme
     }
 
     public void loadAuthenticatorCache(String packageName) {
-        mAuthenticatorCache.authenticators.clear();
         Intent intent = new Intent(AccountManager.ACTION_AUTHENTICATOR_INTENT);
         if (packageName != null) {
             intent.setPackage(packageName);
         }
+        Map<String, AuthenticatorInfo> found = new HashMap<>();
         generateServicesMap(
                 mPms.queryIntentServices(intent, PackageManager.GET_META_DATA, BUserHandle.USER_ALL),
-                mAuthenticatorCache.authenticators, new RegisteredServicesParser());
+                found, new RegisteredServicesParser());
+
+        if (packageName == null) {
+            mAuthenticatorCache.authenticators.clear();
+        } else {
+            // Dulu: cache dikosongkan seluruhnya setiap ada paket baru dipasang, sehingga
+            // authenticator Google (GMS) hilang begitu aplikasi lain digandakan.
+            Iterator<Map.Entry<String, AuthenticatorInfo>> it =
+                    mAuthenticatorCache.authenticators.entrySet().iterator();
+            while (it.hasNext()) {
+                AuthenticatorInfo info = it.next().getValue();
+                if (info.desc != null && packageName.equals(info.desc.packageName)) {
+                    it.remove();
+                }
+            }
+        }
+        mAuthenticatorCache.authenticators.putAll(found);
     }
 
     private void generateServicesMap(List<ResolveInfo> services, Map<String, AuthenticatorInfo> map,

@@ -17,6 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.edit
 import androidx.viewpager2.widget.ViewPager2
 import com.afollestad.materialdialogs.MaterialDialog
+import com.afollestad.materialdialogs.callbacks.onDismiss
 import com.afollestad.materialdialogs.input.input
 import top.niunaijun.blackbox.BlackBoxCore
 import top.niunaijun.blackboxa.R
@@ -24,6 +25,7 @@ import top.niunaijun.blackboxa.app.App
 import top.niunaijun.blackboxa.app.AppManager
 import top.niunaijun.blackboxa.databinding.ActivityMainBinding
 import top.niunaijun.blackboxa.util.AppLock
+import top.niunaijun.blackboxa.util.PlayStoreUtil
 import top.niunaijun.blackboxa.util.Resolution
 import top.niunaijun.blackboxa.util.toast
 import top.niunaijun.blackboxa.util.inflate
@@ -446,7 +448,7 @@ class MainActivity : LoadingActivity() {
             if (fragmentList.size == userList.size) {
                 fragmentList.add(AppsFragment.newInstance(fragmentList.size))
             } else if (fragmentList.size > userList.size + 1) {
-                fragmentList.removeLast()
+                fragmentList.removeAt(fragmentList.lastIndex)
             }
 
             mViewPagerAdapter.notifyDataSetChanged()
@@ -541,6 +543,9 @@ class MainActivity : LoadingActivity() {
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         try {
             when (item.itemId) {
+                R.id.main_playstore -> {
+                    PlayStoreUtil.showDialog(this)
+                }
                 R.id.main_help -> {
                     showHelpDialog(null)
                 }
